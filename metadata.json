@@ -1,0 +1,6 @@
+{
+  "name": "TABIX",
+  "description": "Uma aplicação para visualizar, preencher e sincronizar dados com suas planilhas do Google Sheets com suporte a dropdowns dinâmicos de tabelas auxiliares.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
