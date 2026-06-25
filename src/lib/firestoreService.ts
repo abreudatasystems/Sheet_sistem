@@ -12,6 +12,8 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { db, auth } from './firebase';
+import { logger } from './logger';
+import { sanitizeRowValues } from './sanitize';
 import { FirestoreTableMeta, SpreadsheetData, ColumnConfig } from '../types';
 
 export interface AuditLog {
@@ -37,7 +39,7 @@ export async function logActivity(tenantId: string, action: 'CREATE' | 'UPDATE' 
       timestamp: serverTimestamp()
     });
   } catch (err) {
-    console.error('Falha ao registrar auditoria:', err);
+    logger.error('Falha ao registrar auditoria', err);
   }
 }
 
@@ -59,7 +61,7 @@ export async function fetchAuditLogs(tenantId: string): Promise<AuditLog[]> {
       };
     });
   } catch (err) {
-    console.error('Falha ao buscar logs de auditoria:', err);
+    logger.error('Falha ao buscar logs de auditoria', err);
     return [];
   }
 }
@@ -82,7 +84,7 @@ export async function getTables(tenantId: string): Promise<FirestoreTableMeta[]>
       };
     });
   } catch (error) {
-    console.error('Erro ao buscar tabelas do Firestore:', error);
+    logger.error('Erro ao buscar tabelas do Firestore', error);
     throw error;
   }
 }
@@ -109,7 +111,7 @@ export async function createTable(
       createdAt: Date.now()
     };
   } catch (error) {
-    console.error('Erro ao criar tabela no Firestore:', error);
+    logger.error('Erro ao criar tabela no Firestore', error);
     throw error;
   }
 }
@@ -129,7 +131,7 @@ export async function getTableConfig(
     }
     return {};
   } catch (error) {
-    console.error('Erro ao buscar configs da tabela:', error);
+    logger.error('Erro ao buscar configs da tabela', error);
     throw error;
   }
 }
@@ -146,7 +148,7 @@ export async function updateTableColumns(
     const docRef = doc(db, `tenants/${tenantId}/tables/${tableId}`);
     await updateDoc(docRef, { columnsConfigs });
   } catch (error) {
-    console.error('Erro ao atualizar configs da tabela:', error);
+    logger.error('Erro ao atualizar configs da tabela', error);
     throw error;
   }
 }
@@ -172,7 +174,7 @@ export async function deleteTable(tenantId: string, tableId: string): Promise<vo
     const tableRef = doc(db, `tenants/${tenantId}/tables/${tableId}`);
     await deleteDoc(tableRef);
   } catch (error) {
-    console.error('Erro ao deletar tabela:', error);
+    logger.error('Erro ao deletar tabela', error);
     throw error;
   }
 }
@@ -222,7 +224,7 @@ export async function fetchTableData(
       sheetName: tableName
     };
   } catch (error) {
-    console.error('Erro ao buscar dados da tabela:', error);
+    logger.error('Erro ao buscar dados da tabela', error);
     throw error;
   }
 }
@@ -238,20 +240,17 @@ export async function appendRow(
 ): Promise<void> {
   try {
     const rowsRef = collection(db, `tenants/${tenantId}/tables/${tableId}/rows`);
-    
-    // Convert array back to object using headers
-    const rowData: Record<string, any> = {
-      createdAt: serverTimestamp()
-    };
-    
+    const safeValues = sanitizeRowValues(rowValues);
+
+    const rowData: Record<string, any> = { createdAt: serverTimestamp() };
     headers.forEach((header, index) => {
-      rowData[header] = rowValues[index] || '';
+      rowData[header] = safeValues[index] ?? '';
     });
 
     const docRef = await addDoc(rowsRef, rowData);
-    await logActivity(tenantId, 'CREATE', tableId, docRef.id, `Criou registro: ${rowValues[0] || 'N/A'}`);
+    await logActivity(tenantId, 'CREATE', tableId, docRef.id, `Criou registro: ${safeValues[0] || 'N/A'}`);
   } catch (error) {
-    console.error('Erro ao adicionar linha:', error);
+    logger.error('Erro ao adicionar linha', error);
     throw error;
   }
 }
@@ -268,16 +267,17 @@ export async function updateRow(
 ): Promise<void> {
   try {
     const docRef = doc(db, `tenants/${tenantId}/tables/${tableId}/rows/${rowId}`);
-    
+    const safeValues = sanitizeRowValues(rowValues);
+
     const rowData: Record<string, any> = {};
     headers.forEach((header, index) => {
-      rowData[header] = rowValues[index] || '';
+      rowData[header] = safeValues[index] ?? '';
     });
 
     await updateDoc(docRef, rowData);
-    await logActivity(tenantId, 'UPDATE', tableId, rowId, `Atualizou registro: ${rowValues[0] || 'N/A'}`);
+    await logActivity(tenantId, 'UPDATE', tableId, rowId, `Atualizou registro: ${safeValues[0] || 'N/A'}`);
   } catch (error) {
-    console.error('Erro ao atualizar linha:', error);
+    logger.error('Erro ao atualizar linha', error);
     throw error;
   }
 }
@@ -295,7 +295,7 @@ export async function deleteRow(
     await deleteDoc(docRef);
     await logActivity(tenantId, 'DELETE', tableId, rowId, `Apagou registro ID: ${rowId}`);
   } catch (error) {
-    console.error('Erro ao deletar linha:', error);
+    logger.error('Erro ao deletar linha', error);
     throw error;
   }
 }
