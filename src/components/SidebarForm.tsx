@@ -22,7 +22,7 @@ import { ColumnConfig } from '../types';
 
 interface SidebarFormProps {
   primaryHeaders: string[];
-  rowNum: number | null; // 1-based index in the sheet; null means creating new
+  rowId: string | null; // null means creating new
   initialValues: string[];
   columnsConfigs: Record<string, ColumnConfig>;
   resolvedLookupOptions: Record<string, string[]>; // resolved sheet lookups mapping header -> choices
@@ -33,7 +33,7 @@ interface SidebarFormProps {
 
 export function SidebarForm({
   primaryHeaders,
-  rowNum,
+  rowId,
   initialValues,
   columnsConfigs,
   resolvedLookupOptions,
@@ -52,7 +52,7 @@ export function SidebarForm({
     setFormValues(initialValuesPadded);
     setSuccessMsg(null);
     setErrorMsg(null);
-  }, [rowNum, initialValues, primaryHeaders]);
+  }, [rowId, initialValues, primaryHeaders]);
 
   const handleInputChange = (index: number, val: string) => {
     const updated = [...formValues];
@@ -68,15 +68,15 @@ export function SidebarForm({
     const completeValues = primaryHeaders.map((_, idx) => formValues[idx] || '');
 
     try {
-      if (rowNum !== null) {
-        const ok = window.confirm(`Deseja sincronizar as alterações e atualizar a Linha ${rowNum} diretamente na planilha?`);
+      if (rowId !== null) {
+        const ok = window.confirm(`Deseja sincronizar as alterações e atualizar o registro diretamente no Banco de Dados?`);
         if (!ok) return;
       }
       
       await onSubmit(completeValues);
-      setSuccessMsg(rowNum ? 'Linha salva com sucesso no Google Sheets!' : 'Novo registro adicionado com sucesso!');
+      setSuccessMsg(rowId ? 'Registro salvo com sucesso no Banco de Dados!' : 'Novo registro adicionado com sucesso!');
       
-      if (rowNum === null) {
+      if (rowId === null) {
         setFormValues(primaryHeaders.map(() => ''));
       }
     } catch (err: any) {
@@ -97,7 +97,7 @@ export function SidebarForm({
     );
   }
 
-  const isEditing = rowNum !== null;
+  const isEditing = rowId !== null;
 
   return (
     <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-6 flex flex-col h-full">
@@ -108,7 +108,7 @@ export function SidebarForm({
             {isEditing ? (
               <span className="flex items-center gap-1.5 text-indigo-600">
                 <span className="w-2 h-2 rounded-full bg-indigo-600 animate-pulse" />
-                Editar Registro {rowNum}
+                Editar Registro {rowId?.substring(0, 4)}
               </span>
             ) : (
               <span className="flex items-center gap-1.5 text-slate-800">
@@ -118,7 +118,7 @@ export function SidebarForm({
             )}
           </h3>
           <p className="text-[10px] text-slate-400 mt-0.5">
-            {isEditing ? 'As alterações serão enviadas imediatamente para o Sheets.' : 'Novos registros serão anexados no fim automaticamente.'}
+            {isEditing ? 'As alterações serão enviadas imediatamente para o Banco de Dados.' : 'Novos registros serão anexados no fim automaticamente.'}
           </p>
         </div>
 
@@ -299,7 +299,7 @@ export function SidebarForm({
             id="btn-save-row"
           >
             <Save className="w-3.5 h-3.5" />
-            {saving ? 'Gravando...' : isEditing ? 'Salvar Alterações' : 'Salvar no Sheets'}
+            {saving ? 'Gravando...' : isEditing ? 'Salvar Alterações' : 'Salvar no Banco'}
           </button>
 
           {isEditing && (

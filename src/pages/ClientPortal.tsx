@@ -4,9 +4,10 @@ import { FileSpreadsheet, LogOut, Layers3, AlertCircle } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
-import { getSpreadsheetFromFirestore } from '../lib/syncService';
+import { fetchTableData, appendRow, updateRow, deleteRow } from '../lib/firestoreService';
 import { SpreadsheetData } from '../types';
 import { SpreadsheetTable } from '../components/SpreadsheetTable';
+import { SidebarForm } from '../components/SidebarForm';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface Permission {
@@ -27,19 +28,30 @@ export default function ClientPortal() {
   const [tableData, setTableData] = useState<SpreadsheetData | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Form states
+  const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
+  const [selectedRowData, setSelectedRowData] = useState<string[]>([]);
+  const [savingRow, setSavingRow] = useState(false);
+  const [isFormDrawerOpen, setIsFormDrawerOpen] = useState(false);
+
   useEffect(() => {
     const fetchProfile = async () => {
-      if (!user) return;
+      if (!user) {
+        setLoading(false);
+        return;
+      }
       try {
+        console.log('Fetching profile for:', user.uid);
         const userDoc = await getDoc(doc(db, 'users', user.uid));
         if (userDoc.exists()) {
+          console.log('Profile found');
           const data = userDoc.data();
           setPermissions(data.permissions || []);
           
           // Auto select first available tab
           if (data.permissions && data.permissions.length > 0) {
             const firstSheet = data.permissions[0];
-            if (firstSheet.tabs.length > 0) {
+            if (firstSheet.tabs && firstSheet.tabs.length > 0) {
               setActiveTab({
                 spreadsheetId: firstSheet.spreadsheetId,
                 title: firstSheet.tabs[0].title,
@@ -47,10 +59,13 @@ export default function ClientPortal() {
               });
             }
           }
+        } else {
+          console.log('Profile not found');
         }
       } catch (err) {
         console.error('Erro ao buscar perfil:', err);
       } finally {
+        console.log('Finished fetching profile');
         setLoading(false);
       }
     };
@@ -60,16 +75,72 @@ export default function ClientPortal() {
   useEffect(() => {
     if (activeTab) {
       loadTable(activeTab.spreadsheetId, activeTab.title);
+      setIsFormDrawerOpen(false); // Close form when switching tabs
     }
   }, [activeTab]);
 
   const loadTable = async (spreadsheetId: string, title: string) => {
-    const data = await getSpreadsheetFromFirestore(spreadsheetId, title);
-    setTableData(data);
+    try {
+      const data = await fetchTableData(spreadsheetId, title, title, {});
+      setTableData(data);
+    } catch (err) {
+      console.error(err);
+      alert('Erro ao carregar os dados. Verifique suas permissões.');
+    }
   };
 
   const handleLogout = async () => {
     await signOut(auth);
+  };
+
+  const handleEditRowSelect = (rowId: string, rowData: string[]) => {
+    if (!activeTab?.perms.canEdit) return;
+    setSelectedRowId(rowId);
+    setSelectedRowData(rowData);
+    setIsFormDrawerOpen(true);
+  };
+
+  const handleAddNewRow = () => {
+    if (!activeTab?.perms.canCreate || !tableData) return;
+    setSelectedRowId(null);
+    setSelectedRowData(tableData.headers.map(() => ''));
+    setIsFormDrawerOpen(true);
+  };
+
+  const handleFormSubmit = async (values: string[]) => {
+    if (!activeTab || !tableData) return;
+    setSavingRow(true);
+    try {
+      if (selectedRowId === null) {
+        if (!activeTab.perms.canCreate) throw new Error('Sem permissão para criar.');
+        await appendRow(activeTab.spreadsheetId, activeTab.title, tableData.headers, values);
+      } else {
+        if (!activeTab.perms.canEdit) throw new Error('Sem permissão para editar.');
+        await updateRow(activeTab.spreadsheetId, activeTab.title, selectedRowId, tableData.headers, values);
+      }
+      await loadTable(activeTab.spreadsheetId, activeTab.title);
+      setIsFormDrawerOpen(false);
+    } catch (err: any) {
+      console.error(err);
+      alert('Erro: ' + err.message);
+    } finally {
+      setSavingRow(false);
+    }
+  };
+
+  const handleDeleteRow = async (rowId: string) => {
+    if (!activeTab || !activeTab.perms.canDelete) {
+      alert('Sem permissão para apagar registros.');
+      return;
+    }
+    
+    try {
+      await deleteRow(activeTab.spreadsheetId, activeTab.title, rowId);
+      await loadTable(activeTab.spreadsheetId, activeTab.title);
+    } catch (err: any) {
+      console.error(err);
+      alert('Erro ao apagar: ' + err.message);
+    }
   };
 
   if (loading) return <div className="p-10 text-center">Carregando portal...</div>;
@@ -102,7 +173,6 @@ export default function ClientPortal() {
       </header>
 
       <div className="flex-1 flex overflow-hidden">
-        {/* Sidebar com Tabelas Liberadas */}
         <div className="w-64 bg-white border-r border-slate-200 p-4 overflow-y-auto shrink-0">
           <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider mb-4">Módulos Liberados</h3>
           {permissions.length === 0 ? (
@@ -114,7 +184,7 @@ export default function ClientPortal() {
               {permissions.map((perm, idx) => (
                 <div key={idx} className="space-y-1">
                   <h4 className="text-[10px] font-bold text-indigo-700 uppercase bg-indigo-50 px-2 py-1 rounded">
-                    Planilha ID: {perm.spreadsheetId.substring(0,8)}...
+                    Banco de Dados
                   </h4>
                   {perm.tabs.map((tab, tidx) => {
                     const isSelected = activeTab?.spreadsheetId === perm.spreadsheetId && activeTab?.title === tab.title;
@@ -139,7 +209,6 @@ export default function ClientPortal() {
           )}
         </div>
 
-        {/* Main Area */}
         <div className="flex-1 p-4 overflow-hidden flex flex-col bg-slate-50/50 relative">
           <AnimatePresence mode="wait">
             {!activeTab ? (
@@ -155,46 +224,61 @@ export default function ClientPortal() {
               <motion.div 
                 key={activeTab.spreadsheetId + activeTab.title}
                 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-                className="flex-1 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col shadow-sm"
+                className="flex-1 flex overflow-hidden gap-3 min-h-0 relative"
               >
-              <div className="p-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
-                <span className="text-xs font-bold text-slate-700">Modo de Visualização: {activeTab.title}</span>
-                <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded font-bold">
-                  Sincronizado via Admin
-                </span>
-              </div>
-              
-              {!tableData ? (
-                <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
-                  <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mb-2"></div>
-                  <p className="text-xs">Buscando dados sincronizados...</p>
-                </div>
-              ) : tableData.rows.length === 0 ? (
-                <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
-                  <AlertCircle className="w-8 h-8 mb-2" />
-                  <p className="text-xs">A tabela está vazia ou o Admin ainda não a sincronizou.</p>
-                </div>
-              ) : (
-                <div className="flex-1 overflow-hidden relative">
-                   <SpreadsheetTable
-                    data={tableData}
-                    columnsConfigs={{}} // No futuro, puxar configs do Firestore tb
-                    onRefresh={() => loadTable(activeTab.spreadsheetId, activeTab.title)}
-                    onEditRow={() => {}} // Bloqueado temporariamente no MVP
-                    onDeleteRow={async () => {}} 
-                    onCloneRow={async () => {}}
-                    loading={false}
-                    selectedRowIndex={null}
-                    onAddNewRow={() => {}}
-                  />
-                  {/* Overlay for readonly depending on perms */}
-                  {!activeTab.perms.canEdit && !activeTab.perms.canCreate && (
-                    <div className="absolute top-2 right-2 bg-yellow-50 text-yellow-800 text-[10px] px-2 py-1 rounded font-bold border border-yellow-200 shadow-sm z-10 pointer-events-none">
-                      Modo Somente Leitura
+                <div className="flex-1 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col shadow-sm">
+                  <div className="p-3 bg-slate-50 border-b border-slate-200 flex justify-between items-center">
+                    <span className="text-xs font-bold text-slate-700">Modo de Visualização: {activeTab.title}</span>
+                    <span className="text-[10px] bg-indigo-100 text-indigo-700 px-2 py-0.5 rounded font-bold">
+                      Sincronizado via Admin
+                    </span>
+                  </div>
+                  
+                  {!tableData ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
+                      <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mb-2"></div>
+                      <p className="text-xs">Buscando dados sincronizados...</p>
+                    </div>
+                  ) : tableData.headers.length === 0 ? (
+                    <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
+                      <AlertCircle className="w-8 h-8 mb-2" />
+                      <p className="text-xs">A tabela está vazia ou o Admin ainda não configurou as colunas.</p>
+                    </div>
+                  ) : (
+                    <div className="flex-1 overflow-hidden relative">
+                      <SpreadsheetTable
+                        data={tableData}
+                        columnsConfigs={{}} 
+                        onRefresh={() => loadTable(activeTab.spreadsheetId, activeTab.title)}
+                        onEditRow={(rowId, rowData) => handleEditRowSelect(rowId as string, rowData)}
+                        onDeleteRow={(rowId) => handleDeleteRow(rowId as string)}
+                        loading={false}
+                        selectedRowIndex={selectedRowId}
+                        onAddNewRow={activeTab.perms.canCreate ? handleAddNewRow : undefined}
+                      />
+                      {!activeTab.perms.canEdit && !activeTab.perms.canCreate && (
+                        <div className="absolute top-2 right-2 bg-yellow-50 text-yellow-800 text-[10px] px-2 py-1 rounded font-bold border border-yellow-200 shadow-sm z-10 pointer-events-none">
+                          Modo Somente Leitura
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
-              )}
+
+                {isFormDrawerOpen && tableData && (
+                  <div className="w-80 sm:w-96 shrink-0 transition-all duration-300 animate-slideInRight bg-white border border-slate-200 rounded-xl overflow-hidden">
+                    <SidebarForm
+                      primaryHeaders={tableData.headers}
+                      rowId={selectedRowId}
+                      initialValues={selectedRowData}
+                      columnsConfigs={{}}
+                      resolvedLookupOptions={{}}
+                      onSubmit={handleFormSubmit}
+                      onCancel={() => setIsFormDrawerOpen(false)}
+                      saving={savingRow}
+                    />
+                  </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>

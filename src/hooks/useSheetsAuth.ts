@@ -1,38 +1,20 @@
-import { useEffect, useState } from 'react';
-import { User } from 'firebase/auth';
-import { googleSignIn, initAuth, logout } from '../lib/sheetsAuth';
+import { useState } from 'react';
+import { signInWithPopup, GoogleAuthProvider, signOut } from 'firebase/auth';
+import { auth } from '../lib/firebase';
+import { useAuth } from './useAuth';
 
-interface UseSheetsAuthOptions {
-  onLogout?: () => void;
-}
-
-export function useSheetsAuth({ onLogout }: UseSheetsAuthOptions = {}) {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(null);
+export function useSheetsAuth() {
+  const { user } = useAuth();
   const [isLoggingIn, setIsLoggingIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const unsubscribe = initAuth(
-      (currentUser, currentAccessToken) => {
-        setUser(currentUser);
-        setToken(currentAccessToken);
-        setAuthError(null);
-      },
-      () => {
-        setUser(null);
-        setToken(null);
-      },
-    );
-
-    return () => unsubscribe();
-  }, []);
 
   const handleLogin = async () => {
     setIsLoggingIn(true);
     setAuthError(null);
     try {
-      await googleSignIn();
+      const provider = new GoogleAuthProvider();
+      // No extra scopes needed for Firestore
+      await signInWithPopup(auth, provider);
     } catch (err: any) {
       console.error(err);
       setAuthError('Falha no login com Google: ' + err.message);
@@ -42,14 +24,11 @@ export function useSheetsAuth({ onLogout }: UseSheetsAuthOptions = {}) {
   };
 
   const handleLogout = async () => {
-    const isConfirmed = window.confirm('Deseja realmente sair e desconectar sua conta do Google Sheets?');
+    const isConfirmed = window.confirm('Deseja realmente sair?');
     if (!isConfirmed) return;
 
     try {
-      await logout();
-      setUser(null);
-      setToken(null);
-      onLogout?.();
+      await signOut(auth);
     } catch (err) {
       console.error(err);
     }
@@ -57,7 +36,7 @@ export function useSheetsAuth({ onLogout }: UseSheetsAuthOptions = {}) {
 
   return {
     user,
-    token,
+    token: user?.uid, // Using uid as a mock token for backward compatibility in some places, though we'll refactor most of it out
     isLoggingIn,
     authError,
     setAuthError,

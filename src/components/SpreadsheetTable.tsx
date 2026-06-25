@@ -18,10 +18,19 @@ import {
   Plus,
   Calendar,
   Filter,
-  X
+  X,
+  Download
 } from 'lucide-react';
 import { SpreadsheetData, ColumnConfig } from '../types';
-import { getColumnLetter } from '../lib/sheetsService';
+export function getColumnLetter(colIndex: number): string {
+  let letter = '';
+  let temp = colIndex;
+  while (temp >= 0) {
+    letter = String.fromCharCode((temp % 26) + 65) + letter;
+    temp = Math.floor(temp / 26) - 1;
+  }
+  return letter;
+}
 
 function parseCellToDate(cellVal: string): Date | null {
   if (!cellVal) return null;
@@ -59,11 +68,11 @@ interface SpreadsheetTableProps {
   data: SpreadsheetData;
   columnsConfigs: Record<string, ColumnConfig>;
   onRefresh: () => void;
-  onEditRow: (rowIndex: number, rowData: string[]) => void;
-  onDeleteRow: (rowIndex: number) => void;
-  onCloneRow?: (rowIndex: number, rowData: string[]) => void; // Clone row between connections
+  onEditRow: (rowId: string, rowData: string[]) => void;
+  onDeleteRow: (rowId: string) => void;
+  onCloneRow?: (rowId: string, rowData: string[]) => void; // Clone row between connections
   loading: boolean;
-  selectedRowIndex: number | null; // currently selected row for editing
+  selectedRowIndex: string | null; // currently selected row for editing
   onAddNewRow?: () => void;
 }
 
@@ -78,7 +87,7 @@ export function SpreadsheetTable({
   selectedRowIndex,
   onAddNewRow
 }: SpreadsheetTableProps) {
-  const { headers, rows } = data;
+  const { headers, rows, rowIds } = data;
   
   // Sorting, searching, and pagination states
   const [searchTerm, setSearchTerm] = useState('');
@@ -187,10 +196,10 @@ export function SpreadsheetTable({
     setCurrentPage(1);
   };
 
-  // Let's pair each row with its authentic Google Sheet Row Number (1-based, headers = Row 1, data starts at Row 2)
+  // Pair each row with its Firestore document ID
   const rowsWithIndex = rows.map((rowData, index) => ({
     rowData,
-    rowNumberInSheet: index + 2, // Row 1 is headers
+    rowId: rowIds ? rowIds[index] : index.toString(),
     rawIndex: index
   }));
 
@@ -273,17 +282,45 @@ export function SpreadsheetTable({
     setCurrentPage(1);
   };
 
-  const handleDeleteClick = (e: React.MouseEvent, rowNumberInSheet: number) => {
+  const handleDeleteClick = (e: React.MouseEvent, rowId: string) => {
     e.stopPropagation(); // prevent opening sidebar for edit
     
     // Explicit User Confirmation before API-mutating operations
     const isConfirmed = window.confirm(
-      `Tem certeza que deseja apagar permanentemente a linha número ${rowNumberInSheet} diretamente da sua planilha do Google Sheets? Esta operação não pode ser desfeita.`
+      `Tem certeza que deseja apagar permanentemente esta linha do Banco de Dados? Esta operação não pode ser desfeita.`
     );
     
     if (isConfirmed) {
-      onDeleteRow(rowNumberInSheet);
+      onDeleteRow(rowId);
     }
+  };
+
+  const handleExportCSV = () => {
+    if (filteredRows.length === 0) return;
+    
+    const escapeCSV = (val: any) => {
+      if (val === null || val === undefined) return '""';
+      const str = String(val);
+      if (str.includes(',') || str.includes('"') || str.includes('\n')) {
+        return `"${str.replace(/"/g, '""')}"`;
+      }
+      return str;
+    };
+
+    const csvContent = [
+      headers.map(escapeCSV).join(','),
+      ...filteredRows.map(item => item.rowData.map(escapeCSV).join(','))
+    ].join('\n');
+
+    const blob = new Blob(['\uFEFF' + csvContent], { type: 'text/csv;charset=utf-8;' }); // \uFEFF is BOM for Excel UTF-8
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    const dateStr = new Date().toISOString().split('T')[0];
+    link.setAttribute('download', `${data.sheetName || 'Exportacao'}_${dateStr}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
   };
 
   return (
@@ -366,6 +403,16 @@ export function SpreadsheetTable({
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-emerald-600' : ''}`} />
             <span className="hidden sm:inline">Sincronizar</span>
+          </button>
+          
+          <button
+            onClick={handleExportCSV}
+            disabled={filteredRows.length === 0}
+            className="p-2 sm:px-3 text-xs font-semibold text-slate-700 bg-white hover:bg-slate-50 disabled:opacity-55 border border-slate-200 rounded-lg transition-all flex items-center gap-1.5 shrink-0 shadow-xs cursor-pointer"
+            title="Exportar dados para Excel (CSV)"
+          >
+            <Download className="w-3.5 h-3.5 text-indigo-600" />
+            <span className="hidden sm:inline">Exportar</span>
           </button>
         </div>
       </div>
@@ -532,11 +579,11 @@ export function SpreadsheetTable({
                 </tr>
               ) : (
                 paginatedRows.map((item) => {
-                  const isEditing = selectedRowIndex === item.rowNumberInSheet;
+                  const isEditing = selectedRowIndex === item.rowId;
                   return (
                     <tr 
-                      key={item.rowNumberInSheet}
-                      onClick={() => onEditRow(item.rowNumberInSheet, item.rowData)}
+                      key={item.rowId}
+                      onClick={() => onEditRow(item.rowId, item.rowData)}
                       className={`hover:bg-slate-50/40 text-xs cursor-pointer group transition-all ${
                         isEditing 
                           ? 'bg-emerald-50/50 font-medium' 
@@ -545,7 +592,7 @@ export function SpreadsheetTable({
                     >
                       {/* Row Sheet Index Indicator */}
                       <td className="px-2 py-1.5 text-[10px] text-center font-mono text-slate-400 select-none">
-                        {item.rowNumberInSheet}
+                        {item.rowId.substring(0, 4)}
                       </td>
 
                       {/* Spreadsheet Columns */}
@@ -619,7 +666,7 @@ export function SpreadsheetTable({
                               type="button"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                onCloneRow(item.rowNumberInSheet, item.rowData);
+                                onCloneRow(item.rowId, item.rowData);
                               }}
                               className="p-1 text-slate-400 hover:text-indigo-650 hover:bg-indigo-50 rounded"
                               title="Copiar/Clonar para a outra planilha ativa"
@@ -631,7 +678,7 @@ export function SpreadsheetTable({
                             type="button"
                             onClick={(e) => {
                               e.stopPropagation();
-                              onEditRow(item.rowNumberInSheet, item.rowData);
+                              onEditRow(item.rowId, item.rowData);
                             }}
                             className="p-1 text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 rounded"
                             title="Editar no Painel"
@@ -640,7 +687,7 @@ export function SpreadsheetTable({
                           </button>
                           <button
                             type="button"
-                            onClick={(e) => handleDeleteClick(e, item.rowNumberInSheet)}
+                            onClick={(e) => handleDeleteClick(e, item.rowId)}
                             className="p-1 text-slate-400 hover:text-red-600 hover:bg-red-50 rounded"
                             title="Apagar do Google Sheets"
                           >
