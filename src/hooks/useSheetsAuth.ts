@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { signInWithPopup, GoogleAuthProvider, signOut } from 'firebase/auth';
 import { auth } from '../lib/firebase';
+import { logger } from '../lib/logger';
 import { useAuth } from './useAuth';
 
 export function useSheetsAuth() {
@@ -16,7 +17,7 @@ export function useSheetsAuth() {
       // No extra scopes needed for Firestore
       await signInWithPopup(auth, provider);
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro de autenticação', err);
       setAuthError('Falha no login com Google: ' + err.message);
     } finally {
       setIsLoggingIn(false);
@@ -30,7 +31,7 @@ export function useSheetsAuth() {
     try {
       await signOut(auth);
     } catch (err) {
-      console.error(err);
+      logger.error('Erro de autenticação', err);
     }
   };
 

@@ -5,6 +5,7 @@ import { auth } from '../lib/firebase';
 import { googleSignIn } from '../lib/sheetsAuth';
 import { FileSpreadsheet, Lock, Mail, ChevronRight } from 'lucide-react';
 import { motion } from 'motion/react';
+import { logger } from '../lib/logger';
 
 export default function Login() {
   const [email, setEmail] = useState('');
@@ -23,7 +24,7 @@ export default function Login() {
       // O Firestore vai verificar o nível de acesso e o App.tsx vai redirecionar
       navigate('/portal');
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro de login', err);
       setError('Credenciais inválidas. Verifique seu e-mail e senha.');
     } finally {
       setLoading(false);
@@ -38,7 +39,7 @@ export default function Login() {
       await googleSignIn();
       navigate('/admin');
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro de login', err);
       setError('Falha ao fazer login como Administrador: ' + err.message);
     } finally {
       setLoading(false);

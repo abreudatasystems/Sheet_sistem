@@ -9,6 +9,7 @@ import {
   Plus
 } from 'lucide-react';
 import { getTables, createTable } from '../lib/firestoreService';
+import { logger } from '../lib/logger';
 import { FirestoreTableMeta, DatabaseSession } from '../types';
 
 interface TableManagerProps {
@@ -37,7 +38,7 @@ export function TableManager({
       const dbTables = await getTables(tenantId);
       setTables(dbTables);
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro no gerenciador de tabelas', err);
       setError('Não foi possível listar as tabelas.');
     } finally {
       setLoading(false);
@@ -74,7 +75,7 @@ export function TableManager({
       setIsCreating(false);
       handleSelectTable(newTable);
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro no gerenciador de tabelas', err);
       setError('Erro ao criar tabela: ' + err.message);
     } finally {
       setLoading(false);

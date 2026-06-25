@@ -5,6 +5,8 @@ import { collection, doc, setDoc, getDocs, deleteDoc } from 'firebase/firestore'
 import { db } from '../lib/firebase';
 import { Users, UserPlus, Trash2, Shield } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useToast } from '../hooks/useToast';
+import { logger } from '../lib/logger';
 import { SpreadsheetSession } from '../types';
 
 // Cria um app secundário apenas para registrar novos usuários sem deslogar o Admin
@@ -44,6 +46,7 @@ interface UserManagementProps {
 }
 
 export function UserManagement({ activeSessions }: UserManagementProps) {
+  const { showToast } = useToast();
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -66,7 +69,7 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       });
       setUsers(usersList);
     } catch (err) {
-      console.error('Erro ao buscar usuários:', err);
+      logger.error('Erro ao buscar usuários', err);
     } finally {
       setLoading(false);
     }
@@ -89,7 +92,6 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       const newUser = userCredential.user;
       await signOut(secondaryAuth);
 
-      // Cria o documento de perfil no Firestore
       const userProfile: UserDoc = {
         uid: newUser.uid,
         email: newUser.email!,
@@ -104,9 +106,9 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       setPassword('');
       setShowCreateForm(false);
       fetchUsers();
-      alert('Usuário criado com sucesso!');
+      showToast('Usuário criado com sucesso!', 'success');
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro ao criar usuário', err);
       setError('Falha ao criar usuário: ' + err.message);
     } finally {
       setIsCreating(false);
@@ -119,8 +121,8 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       await deleteDoc(doc(db, 'users', uid));
       fetchUsers();
     } catch (err) {
-      console.error(err);
-      alert('Erro ao excluir dados do usuário.');
+      logger.error('Erro ao excluir usuário', err);
+      showToast('Erro ao excluir dados do usuário.', 'error');
     }
   };
 
@@ -153,12 +155,12 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       await setDoc(doc(db, 'users', editingUser.uid), {
         permissions: editingUser.permissions
       }, { merge: true });
-      alert('Permissões atualizadas com sucesso!');
+      showToast('Permissões atualizadas com sucesso!', 'success');
       setEditingUser(null);
       fetchUsers();
     } catch (err) {
-      console.error(err);
-      alert('Falha ao salvar permissões.');
+      logger.error('Erro ao salvar permissões', err);
+      showToast('Falha ao salvar permissões.', 'error');
     } finally {
       setSavingPermissions(false);
     }

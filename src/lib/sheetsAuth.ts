@@ -59,7 +59,6 @@ export const googleSignIn = async (): Promise<{ user: User; accessToken: string 
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
   } catch (error: any) {
-    console.error('Erro ao fazer login:', error);
     throw error;
   } finally {
     isSigningIn = false;
