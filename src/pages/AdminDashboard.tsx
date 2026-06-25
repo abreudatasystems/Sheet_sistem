@@ -425,7 +425,7 @@ export default function AdminDashboard() {
                       onEditRow={(rowId, rowData) => handleEditRowSelect(rowId as unknown as string, rowData)}
                       onDeleteRow={(rowId) => handleDeleteRow(rowId as unknown as string)}
                       loading={loadingData}
-                      selectedRowIndex={selectedRowId as unknown as number}
+                      selectedRowIndex={selectedRowId}
                       onAddNewRow={handleAddNewRow}
                     />
                   </div>
@@ -477,7 +477,7 @@ export default function AdminDashboard() {
 
         {activeView === 'users' && user && (
           <div className="max-w-6xl mx-auto w-full pt-4 h-full overflow-hidden flex flex-col">
-            <UserManagement />
+            <UserManagement activeSessions={activeSessions} />
           </div>
         )}
 

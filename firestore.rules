@@ -1,34 +1,55 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Multi-tenant isolation: Users can only read and write to their own tenant path
+
+    // Helper: verifica se o usuário autenticado é o dono do tenant
+    function isTenantOwner(tenantId) {
+      return request.auth != null && request.auth.uid == tenantId;
+    }
+
+    // Helper: verifica se o usuário é um cliente registrado pelo admin
+    function isRegisteredClient() {
+      return request.auth != null &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // Isolamento multi-tenant: apenas o dono pode acessar seu tenant raiz
     match /tenants/{tenantId} {
-      allow read, write: if request.auth != null && request.auth.uid == tenantId;
-      
+      allow read, write: if isTenantOwner(tenantId);
+
+      // Apenas o dono do tenant pode gerenciar tabelas
       match /tables/{tableId} {
-        allow read, write: if request.auth != null;
+        allow read, write: if isTenantOwner(tenantId);
+
+        // Linhas: dono tem acesso total; clientes registrados podem ler/escrever
+        // Controle fino de permissões (canView/canCreate/canEdit/canDelete) é aplicado no código da app
         match /rows/{rowId} {
-          allow read, write: if request.auth != null;
+          allow read: if isTenantOwner(tenantId) || isRegisteredClient();
+          allow create: if isTenantOwner(tenantId) || isRegisteredClient();
+          allow update: if isTenantOwner(tenantId) || isRegisteredClient();
+          allow delete: if isTenantOwner(tenantId) || isRegisteredClient();
         }
       }
-      
+
+      // Logs de auditoria: apenas dono lê; dono e clientes registrados escrevem
       match /audit_logs/{logId} {
-        allow read: if request.auth != null && request.auth.uid == tenantId;
-        allow write: if request.auth != null;
+        allow read: if isTenantOwner(tenantId);
+        allow create: if isTenantOwner(tenantId) || isRegisteredClient();
+        allow update, delete: if false;
       }
 
       match /{document=**} {
-        allow read, write: if request.auth != null && request.auth.uid == tenantId;
+        allow read, write: if isTenantOwner(tenantId);
       }
     }
-    
-    // Allow users to read and update their own user document
+
+    // Usuários só podem ler/atualizar seu próprio perfil
+    // O admin pode ler todos via Admin SDK (server-side)
     match /users/{userId} {
       allow read, write: if request.auth != null && request.auth.uid == userId;
     }
-    
-    // Deny access to anything else by default
+
+    // Bloqueia qualquer outro acesso por padrão
     match /{document=**} {
       allow read, write: if false;
     }

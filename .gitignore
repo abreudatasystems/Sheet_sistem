@@ -4,5 +4,17 @@ dist/
 coverage/
 .DS_Store
 *.log
+
+# Variáveis de ambiente (NUNCA commitar)
 .env*
 !.env.example
+
+# Configuração Firebase com credenciais reais
+# Use variáveis de ambiente VITE_FIREBASE_* em vez deste arquivo
+firebase-applet-config.json
+
+# Arquivos de IDE
+.vscode/
+.idea/
+*.swp
+*.swo
