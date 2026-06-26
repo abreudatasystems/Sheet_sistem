@@ -19,6 +19,7 @@ import {
   FileText
 } from 'lucide-react';
 import { ColumnConfig } from '../types';
+import { logger } from '../lib/logger';
 
 interface SidebarFormProps {
   primaryHeaders: string[];
@@ -54,6 +55,15 @@ export function SidebarForm({
     setErrorMsg(null);
   }, [rowId, initialValues, primaryHeaders]);
 
+  // Escape key closes the form
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  }, [onCancel]);
+
   const handleInputChange = (index: number, val: string) => {
     const updated = [...formValues];
     updated[index] = val;
@@ -80,7 +90,7 @@ export function SidebarForm({
         setFormValues(primaryHeaders.map(() => ''));
       }
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro no formulário', err);
       setErrorMsg(err.message || 'Erro ao gravar dados no Google Sheets.');
     }
   };

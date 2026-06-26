@@ -1,15 +1,27 @@
 import React, { useState, useEffect } from 'react';
-import { initializeApp } from 'firebase/app';
+import { initializeApp, getApps } from 'firebase/app';
 import { getAuth, createUserWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, doc, setDoc, getDocs, deleteDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import firebaseConfig from '../../firebase-applet-config.json';
-import { Users, UserPlus, Trash2, Shield, Search } from 'lucide-react';
+import { Users, UserPlus, Trash2, Shield } from 'lucide-react';
 import { motion } from 'motion/react';
+import { useToast } from '../hooks/useToast';
+import { logger } from '../lib/logger';
 import { SpreadsheetSession } from '../types';
 
 // Cria um app secundário apenas para registrar novos usuários sem deslogar o Admin
-const secondaryApp = initializeApp(firebaseConfig, "SecondaryAppForCreation");
+const SECONDARY_APP_NAME = "SecondaryAppForCreation";
+const secondaryApp = getApps().find(a => a.name === SECONDARY_APP_NAME) || initializeApp(
+  {
+    apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+    authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+    projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+    storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+    messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+    appId: import.meta.env.VITE_FIREBASE_APP_ID,
+  },
+  SECONDARY_APP_NAME
+);
 const secondaryAuth = getAuth(secondaryApp);
 
 interface UserDoc {
@@ -34,6 +46,7 @@ interface UserManagementProps {
 }
 
 export function UserManagement({ activeSessions }: UserManagementProps) {
+  const { showToast } = useToast();
   const [users, setUsers] = useState<UserDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [showCreateForm, setShowCreateForm] = useState(false);
@@ -56,7 +69,7 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       });
       setUsers(usersList);
     } catch (err) {
-      console.error('Erro ao buscar usuários:', err);
+      logger.error('Erro ao buscar usuários', err);
     } finally {
       setLoading(false);
     }
@@ -68,15 +81,17 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
 
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (password.length < 8) {
+      setError('A senha deve ter no mínimo 8 caracteres.');
+      return;
+    }
     setIsCreating(true);
     setError(null);
     try {
-      // Cria o usuário na Auth secundária (para não deslogar o admin)
       const userCredential = await createUserWithEmailAndPassword(secondaryAuth, email, password);
       const newUser = userCredential.user;
       await signOut(secondaryAuth);
 
-      // Cria o documento de perfil no Firestore
       const userProfile: UserDoc = {
         uid: newUser.uid,
         email: newUser.email!,
@@ -91,9 +106,9 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       setPassword('');
       setShowCreateForm(false);
       fetchUsers();
-      alert('Usuário criado com sucesso!');
+      showToast('Usuário criado com sucesso!', 'success');
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro ao criar usuário', err);
       setError('Falha ao criar usuário: ' + err.message);
     } finally {
       setIsCreating(false);
@@ -106,8 +121,8 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       await deleteDoc(doc(db, 'users', uid));
       fetchUsers();
     } catch (err) {
-      console.error(err);
-      alert('Erro ao excluir dados do usuário.');
+      logger.error('Erro ao excluir usuário', err);
+      showToast('Erro ao excluir dados do usuário.', 'error');
     }
   };
 
@@ -140,12 +155,12 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
       await setDoc(doc(db, 'users', editingUser.uid), {
         permissions: editingUser.permissions
       }, { merge: true });
-      alert('Permissões atualizadas com sucesso!');
+      showToast('Permissões atualizadas com sucesso!', 'success');
       setEditingUser(null);
       fetchUsers();
     } catch (err) {
-      console.error(err);
-      alert('Falha ao salvar permissões.');
+      logger.error('Erro ao salvar permissões', err);
+      showToast('Falha ao salvar permissões.', 'error');
     } finally {
       setSavingPermissions(false);
     }
@@ -196,9 +211,9 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
                   type="password"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Senha inicial"
+                  placeholder="Senha (mín. 8 caracteres)"
                   required
-                  minLength={6}
+                  minLength={8}
                   className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-600 focus:border-transparent outline-none"
                 />
               </div>
@@ -278,34 +293,34 @@ export function UserManagement({ activeSessions }: UserManagementProps) {
                 <div className="text-center text-slate-400 text-xs py-10">Você não tem nenhuma planilha ativa no painel principal para liberar acesso.</div>
               ) : (
                 activeSessions.map(session => (
-                  <div key={session.spreadsheetId} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+                  <div key={session.databaseId} className="bg-white border border-slate-200 rounded-xl overflow-hidden">
                     <div className="bg-indigo-50 border-b border-indigo-100 px-4 py-3">
-                      <h4 className="font-bold text-indigo-800 text-sm">{session.spreadsheetTitle}</h4>
-                      <p className="text-[10px] text-indigo-500">ID: {session.spreadsheetId.substring(0,10)}...</p>
+                      <h4 className="font-bold text-indigo-800 text-sm">{session.databaseTitle}</h4>
+                      <p className="text-[10px] text-indigo-500">ID: {session.databaseId.substring(0,10)}...</p>
                     </div>
                     <div className="p-4 space-y-3">
-                      {session.tabs.map(tab => {
-                        const sheetPerm = editingUser.permissions.find(p => p.spreadsheetId === session.spreadsheetId);
+                      {session.tables.map(tab => {
+                        const sheetPerm = editingUser.permissions.find(p => p.spreadsheetId === session.databaseId);
                         const tabPerm = sheetPerm?.tabs.find(t => t.title === tab.title) || { canView: false, canCreate: false, canEdit: false, canDelete: false };
-                        
+
                         return (
                           <div key={tab.title} className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3 bg-slate-50 rounded-lg border border-slate-100">
                             <span className="font-bold text-xs text-slate-700 w-1/3">{tab.title}</span>
                             <div className="flex items-center gap-4 flex-wrap">
                               <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={tabPerm.canView} onChange={() => handleTogglePermission(session.spreadsheetId, tab.title, 'canView')} />
+                                <input type="checkbox" className="accent-indigo-600 w-4 h-4" checked={tabPerm.canView} onChange={() => handleTogglePermission(session.databaseId, tab.title, 'canView')} />
                                 <span className="text-xs text-slate-600 font-medium">Ver</span>
                               </label>
                               <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input type="checkbox" className="accent-emerald-600 w-4 h-4" checked={tabPerm.canCreate} onChange={() => handleTogglePermission(session.spreadsheetId, tab.title, 'canCreate')} />
+                                <input type="checkbox" className="accent-emerald-600 w-4 h-4" checked={tabPerm.canCreate} onChange={() => handleTogglePermission(session.databaseId, tab.title, 'canCreate')} />
                                 <span className="text-xs text-slate-600 font-medium">Criar</span>
                               </label>
                               <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={tabPerm.canEdit} onChange={() => handleTogglePermission(session.spreadsheetId, tab.title, 'canEdit')} />
+                                <input type="checkbox" className="accent-amber-500 w-4 h-4" checked={tabPerm.canEdit} onChange={() => handleTogglePermission(session.databaseId, tab.title, 'canEdit')} />
                                 <span className="text-xs text-slate-600 font-medium">Editar</span>
                               </label>
                               <label className="flex items-center gap-1.5 cursor-pointer">
-                                <input type="checkbox" className="accent-red-500 w-4 h-4" checked={tabPerm.canDelete} onChange={() => handleTogglePermission(session.spreadsheetId, tab.title, 'canDelete')} />
+                                <input type="checkbox" className="accent-red-500 w-4 h-4" checked={tabPerm.canDelete} onChange={() => handleTogglePermission(session.databaseId, tab.title, 'canDelete')} />
                                 <span className="text-xs text-slate-600 font-medium">Excluir</span>
                               </label>
                             </div>

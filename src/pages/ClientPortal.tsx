@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../hooks/useAuth';
+import { useToast } from '../hooks/useToast';
 import { FileSpreadsheet, LogOut, Layers3, AlertCircle } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { signOut } from 'firebase/auth';
 import { doc, getDoc } from 'firebase/firestore';
 import { fetchTableData, appendRow, updateRow, deleteRow } from '../lib/firestoreService';
+import { logger } from '../lib/logger';
 import { SpreadsheetData } from '../types';
 import { SpreadsheetTable } from '../components/SpreadsheetTable';
 import { SidebarForm } from '../components/SidebarForm';
@@ -23,16 +25,17 @@ interface Permission {
 
 export default function ClientPortal() {
   const { user } = useAuth();
+  const { showToast } = useToast();
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [activeTab, setActiveTab] = useState<{ spreadsheetId: string, title: string, perms: any } | null>(null);
   const [tableData, setTableData] = useState<SpreadsheetData | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Form states
   const [selectedRowId, setSelectedRowId] = useState<string | null>(null);
   const [selectedRowData, setSelectedRowData] = useState<string[]>([]);
   const [savingRow, setSavingRow] = useState(false);
   const [isFormDrawerOpen, setIsFormDrawerOpen] = useState(false);
+  const [loadingTable, setLoadingTable] = useState(false);
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -41,14 +44,11 @@ export default function ClientPortal() {
         return;
       }
       try {
-        console.log('Fetching profile for:', user.uid);
         const userDoc = await getDoc(doc(db, 'users', user.uid));
         if (userDoc.exists()) {
-          console.log('Profile found');
           const data = userDoc.data();
           setPermissions(data.permissions || []);
-          
-          // Auto select first available tab
+
           if (data.permissions && data.permissions.length > 0) {
             const firstSheet = data.permissions[0];
             if (firstSheet.tabs && firstSheet.tabs.length > 0) {
@@ -59,13 +59,11 @@ export default function ClientPortal() {
               });
             }
           }
-        } else {
-          console.log('Profile not found');
         }
       } catch (err) {
-        console.error('Erro ao buscar perfil:', err);
+        logger.error('Erro ao buscar perfil do cliente', err);
+        showToast('Erro ao carregar seu perfil. Tente novamente.', 'error');
       } finally {
-        console.log('Finished fetching profile');
         setLoading(false);
       }
     };
@@ -75,17 +73,20 @@ export default function ClientPortal() {
   useEffect(() => {
     if (activeTab) {
       loadTable(activeTab.spreadsheetId, activeTab.title);
-      setIsFormDrawerOpen(false); // Close form when switching tabs
+      setIsFormDrawerOpen(false);
     }
   }, [activeTab]);
 
   const loadTable = async (spreadsheetId: string, title: string) => {
+    setLoadingTable(true);
     try {
       const data = await fetchTableData(spreadsheetId, title, title, {});
       setTableData(data);
     } catch (err) {
-      console.error(err);
-      alert('Erro ao carregar os dados. Verifique suas permissões.');
+      logger.error('Erro ao carregar tabela do cliente', err);
+      showToast('Erro ao carregar os dados. Verifique suas permissões.', 'error');
+    } finally {
+      setLoadingTable(false);
     }
   };
 
@@ -114,15 +115,17 @@ export default function ClientPortal() {
       if (selectedRowId === null) {
         if (!activeTab.perms.canCreate) throw new Error('Sem permissão para criar.');
         await appendRow(activeTab.spreadsheetId, activeTab.title, tableData.headers, values);
+        showToast('Registro criado com sucesso!', 'success');
       } else {
         if (!activeTab.perms.canEdit) throw new Error('Sem permissão para editar.');
         await updateRow(activeTab.spreadsheetId, activeTab.title, selectedRowId, tableData.headers, values);
+        showToast('Registro atualizado com sucesso!', 'success');
       }
       await loadTable(activeTab.spreadsheetId, activeTab.title);
       setIsFormDrawerOpen(false);
     } catch (err: any) {
-      console.error(err);
-      alert('Erro: ' + err.message);
+      logger.error('Erro ao salvar registro no portal', err);
+      showToast('Erro: ' + err.message, 'error');
     } finally {
       setSavingRow(false);
     }
@@ -130,20 +133,24 @@ export default function ClientPortal() {
 
   const handleDeleteRow = async (rowId: string) => {
     if (!activeTab || !activeTab.perms.canDelete) {
-      alert('Sem permissão para apagar registros.');
+      showToast('Sem permissão para apagar registros.', 'warning');
       return;
     }
-    
     try {
       await deleteRow(activeTab.spreadsheetId, activeTab.title, rowId);
       await loadTable(activeTab.spreadsheetId, activeTab.title);
+      showToast('Registro apagado.', 'info');
     } catch (err: any) {
-      console.error(err);
-      alert('Erro ao apagar: ' + err.message);
+      logger.error('Erro ao apagar registro no portal', err);
+      showToast('Erro ao apagar: ' + err.message, 'error');
     }
   };
 
-  if (loading) return <div className="p-10 text-center">Carregando portal...</div>;
+  if (loading) return (
+    <div className="h-screen w-screen flex items-center justify-center bg-slate-50">
+      <div className="animate-spin w-8 h-8 border-4 border-indigo-600 border-t-transparent rounded-full" />
+    </div>
+  );
 
   return (
     <div className="h-screen w-screen bg-slate-50 flex flex-col font-sans overflow-hidden">
@@ -157,12 +164,12 @@ export default function ClientPortal() {
             <p className="text-[10px] text-slate-500 font-bold mt-1">Acesso Restrito</p>
           </div>
         </div>
-        
+
         <div className="flex items-center gap-4 bg-slate-50 border border-slate-200 p-1.5 rounded-2xl">
           <div className="text-right px-2">
             <p className="text-xs font-bold text-slate-800">{user?.email}</p>
           </div>
-          <button 
+          <button
             onClick={handleLogout}
             className="p-1.5 text-slate-400 hover:text-red-500 hover:bg-white rounded-lg transition"
             title="Sair"
@@ -193,8 +200,8 @@ export default function ClientPortal() {
                         key={tidx}
                         onClick={() => setActiveTab({ spreadsheetId: perm.spreadsheetId, title: tab.title, perms: tab })}
                         className={`w-full text-left px-3 py-2 rounded-lg text-xs font-bold transition flex items-center gap-2 ${
-                          isSelected 
-                            ? 'bg-slate-900 text-white' 
+                          isSelected
+                            ? 'bg-slate-900 text-white'
                             : 'bg-white hover:bg-slate-100 text-slate-600 border border-slate-100'
                         }`}
                       >
@@ -212,7 +219,7 @@ export default function ClientPortal() {
         <div className="flex-1 p-4 overflow-hidden flex flex-col bg-slate-50/50 relative">
           <AnimatePresence mode="wait">
             {!activeTab ? (
-              <motion.div 
+              <motion.div
                 key="empty"
                 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
                 className="flex-1 flex flex-col items-center justify-center text-center text-slate-400"
@@ -221,7 +228,7 @@ export default function ClientPortal() {
                 <p>Selecione uma tabela ao lado.</p>
               </motion.div>
             ) : (
-              <motion.div 
+              <motion.div
                 key={activeTab.spreadsheetId + activeTab.title}
                 initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
                 className="flex-1 flex overflow-hidden gap-3 min-h-0 relative"
@@ -233,10 +240,10 @@ export default function ClientPortal() {
                       Sincronizado via Admin
                     </span>
                   </div>
-                  
+
                   {!tableData ? (
                     <div className="flex-1 flex flex-col items-center justify-center text-slate-400">
-                      <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mb-2"></div>
+                      <div className="animate-spin w-6 h-6 border-2 border-indigo-600 border-t-transparent rounded-full mb-2" />
                       <p className="text-xs">Buscando dados sincronizados...</p>
                     </div>
                   ) : tableData.headers.length === 0 ? (
@@ -248,11 +255,11 @@ export default function ClientPortal() {
                     <div className="flex-1 overflow-hidden relative">
                       <SpreadsheetTable
                         data={tableData}
-                        columnsConfigs={{}} 
+                        columnsConfigs={{}}
                         onRefresh={() => loadTable(activeTab.spreadsheetId, activeTab.title)}
-                        onEditRow={(rowId, rowData) => handleEditRowSelect(rowId as string, rowData)}
-                        onDeleteRow={(rowId) => handleDeleteRow(rowId as string)}
-                        loading={false}
+                        onEditRow={(rowId, rowData) => handleEditRowSelect(rowId, rowData)}
+                        onDeleteRow={(rowId) => handleDeleteRow(rowId)}
+                        loading={loadingTable}
                         selectedRowIndex={selectedRowId}
                         onAddNewRow={activeTab.perms.canCreate ? handleAddNewRow : undefined}
                       />

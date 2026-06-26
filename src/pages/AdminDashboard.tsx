@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { fetchTableData, appendRow, updateRow, deleteRow } from '../lib/firestoreService';
 import { useSheetsAuth } from '../hooks/useSheetsAuth';
+import { useToast } from '../hooks/useToast';
+import { logger } from '../lib/logger';
 import { DatabaseSession, SpreadsheetData, ColumnConfig } from '../types';
 
 import { TableManager } from '../components/TableManager';
@@ -24,6 +26,7 @@ import { UserManagement } from '../components/UserManagement';
 import { AuditLogs } from '../components/AuditLogs';
 
 export default function AdminDashboard() {
+  const { showToast } = useToast();
   const [activeView, setActiveView] = useState<'main' | 'connector' | 'config' | 'users' | 'audit'>('main');
 
   const [savedConnections, setSavedConnections] = useState<DatabaseSession[]>(() => {
@@ -123,7 +126,7 @@ export default function AdminDashboard() {
       // Lookups removed for simplicity in MVP, but can be added back
       setResolvedLookupOptions({});
     } catch (err: any) {
-      console.error(err);
+      logger.error('Erro ao ler tabela', err);
       setErrorText('Erro ao ler a tabela: ' + err.message);
     } finally {
       setLoadingData(false);
@@ -248,7 +251,7 @@ export default function AdminDashboard() {
         setIsFormDrawerOpen(false);
       }
     } catch (err: any) {
-      console.error(err);
+      logger.error('Falha ao gravar registro', err);
       throw new Error('Falha ao gravar no Banco de Dados: ' + err.message);
     } finally {
       setSavingRow(false);
@@ -262,8 +265,8 @@ export default function AdminDashboard() {
       await deleteRow(currentSession.databaseId, currentSession.primaryTable, rowId);
       await loadActiveTableData(currentSession);
     } catch (err: any) {
-      console.error(err);
-      alert('Erro ao apagar linha: ' + err.message);
+      logger.error('Erro ao apagar linha', err);
+      showToast('Erro ao apagar linha: ' + err.message, 'error');
     } finally {
       setLoadingData(false);
     }
@@ -422,10 +425,10 @@ export default function AdminDashboard() {
                       data={primaryData}
                       columnsConfigs={currentSession.columnsConfigsByTable?.[currentSession.primaryTable] || currentSession.columnsConfigs || {}}
                       onRefresh={() => loadActiveTableData(currentSession)}
-                      onEditRow={(rowId, rowData) => handleEditRowSelect(rowId as unknown as string, rowData)}
-                      onDeleteRow={(rowId) => handleDeleteRow(rowId as unknown as string)}
+                      onEditRow={(rowId, rowData) => handleEditRowSelect(rowId, rowData)}
+                      onDeleteRow={(rowId) => handleDeleteRow(rowId)}
                       loading={loadingData}
-                      selectedRowIndex={selectedRowId as unknown as number}
+                      selectedRowIndex={selectedRowId}
                       onAddNewRow={handleAddNewRow}
                     />
                   </div>
@@ -477,7 +480,7 @@ export default function AdminDashboard() {
 
         {activeView === 'users' && user && (
           <div className="max-w-6xl mx-auto w-full pt-4 h-full overflow-hidden flex flex-col">
-            <UserManagement />
+            <UserManagement activeSessions={activeSessions} />
           </div>
         )}
 

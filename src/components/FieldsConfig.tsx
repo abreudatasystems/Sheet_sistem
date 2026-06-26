@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { ColumnConfig, ColumnType, DatabaseSession, FirestoreTableMeta } from '../types';
 import { getTableConfig, updateTableColumns, fetchTableData } from '../lib/firestoreService';
+import { logger } from '../lib/logger';
 
 interface FieldsConfigProps {
   databaseId: string;
@@ -75,7 +76,7 @@ export function FieldsConfig({
           setActiveHeader(null);
         }
       } catch (err) {
-        console.error(err);
+        logger.error('Erro ao carregar headers da tabela', err);
       }
     };
 
@@ -89,7 +90,7 @@ export function FieldsConfig({
       setSuccess(true);
       setTimeout(() => setSuccess(false), 2000);
     } catch (err) {
-      console.error(err);
+      logger.error('Erro ao salvar configuração da tabela', err);
     }
   };
 
@@ -132,7 +133,7 @@ export function FieldsConfig({
   const handleAddColumn = () => {
     if (!newHeaderName.trim()) return;
     if (currentHeaders.includes(newHeaderName.trim())) {
-      alert("Uma coluna com esse nome já existe.");
+      setNewHeaderName('');
       return;
     }
     
