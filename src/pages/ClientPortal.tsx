@@ -35,6 +35,7 @@ export default function ClientPortal() {
   const [selectedRowData, setSelectedRowData] = useState<string[]>([]);
   const [savingRow, setSavingRow] = useState(false);
   const [isFormDrawerOpen, setIsFormDrawerOpen] = useState(false);
+  const [loadingTable, setLoadingTable] = useState(false);
 
   useEffect(() => {
     const fetchProfile = async () => {
@@ -77,12 +78,15 @@ export default function ClientPortal() {
   }, [activeTab]);
 
   const loadTable = async (spreadsheetId: string, title: string) => {
+    setLoadingTable(true);
     try {
       const data = await fetchTableData(spreadsheetId, title, title, {});
       setTableData(data);
     } catch (err) {
       logger.error('Erro ao carregar tabela do cliente', err);
       showToast('Erro ao carregar os dados. Verifique suas permissões.', 'error');
+    } finally {
+      setLoadingTable(false);
     }
   };
 
@@ -253,9 +257,9 @@ export default function ClientPortal() {
                         data={tableData}
                         columnsConfigs={{}}
                         onRefresh={() => loadTable(activeTab.spreadsheetId, activeTab.title)}
-                        onEditRow={(rowId, rowData) => handleEditRowSelect(rowId as string, rowData)}
-                        onDeleteRow={(rowId) => handleDeleteRow(rowId as string)}
-                        loading={false}
+                        onEditRow={(rowId, rowData) => handleEditRowSelect(rowId, rowData)}
+                        onDeleteRow={(rowId) => handleDeleteRow(rowId)}
+                        loading={loadingTable}
                         selectedRowIndex={selectedRowId}
                         onAddNewRow={activeTab.perms.canCreate ? handleAddNewRow : undefined}
                       />

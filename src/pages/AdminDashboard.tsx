@@ -425,8 +425,8 @@ export default function AdminDashboard() {
                       data={primaryData}
                       columnsConfigs={currentSession.columnsConfigsByTable?.[currentSession.primaryTable] || currentSession.columnsConfigs || {}}
                       onRefresh={() => loadActiveTableData(currentSession)}
-                      onEditRow={(rowId, rowData) => handleEditRowSelect(rowId as unknown as string, rowData)}
-                      onDeleteRow={(rowId) => handleDeleteRow(rowId as unknown as string)}
+                      onEditRow={(rowId, rowData) => handleEditRowSelect(rowId, rowData)}
+                      onDeleteRow={(rowId) => handleDeleteRow(rowId)}
                       loading={loadingData}
                       selectedRowIndex={selectedRowId}
                       onAddNewRow={handleAddNewRow}

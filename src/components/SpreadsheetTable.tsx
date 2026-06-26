@@ -4,14 +4,14 @@
  */
 
 import React, { useState } from 'react';
-import { 
-  Search, 
-  Trash2, 
-  Edit3, 
-  RefreshCw, 
-  ChevronDown, 
-  ChevronUp, 
-  ChevronLeft, 
+import {
+  Search,
+  Trash2,
+  Edit3,
+  RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  ChevronLeft,
   ChevronRight,
   Database,
   ArrowUpDown,
@@ -22,6 +22,8 @@ import {
   Download
 } from 'lucide-react';
 import { SpreadsheetData, ColumnConfig } from '../types';
+import { ConfirmModal } from './ConfirmModal';
+import { logger } from '../lib/logger';
 export function getColumnLetter(colIndex: number): string {
   let letter = '';
   let temp = colIndex;
@@ -93,9 +95,12 @@ export function SpreadsheetTable({
   const [searchTerm, setSearchTerm] = useState('');
   const [sortColumn, setSortColumn] = useState<number | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
-  
+
   const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 12;
+  const [itemsPerPage, setItemsPerPage] = useState(12);
+
+  // Delete confirmation modal state
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
 
   // Date filtering state
   const [selectedDateColumn, setSelectedDateColumn] = useState<number | null>(null);
@@ -114,7 +119,7 @@ export function SpreadsheetTable({
           try {
             startDateRef.current.showPicker();
           } catch (e) {
-            console.warn('showPicker API non-functional inside iframe constraints', e);
+            logger.warn('showPicker API indisponível neste contexto', e);
           }
         }
       }, 150);
@@ -283,16 +288,13 @@ export function SpreadsheetTable({
   };
 
   const handleDeleteClick = (e: React.MouseEvent, rowId: string) => {
-    e.stopPropagation(); // prevent opening sidebar for edit
-    
-    // Explicit User Confirmation before API-mutating operations
-    const isConfirmed = window.confirm(
-      `Tem certeza que deseja apagar permanentemente esta linha do Banco de Dados? Esta operação não pode ser desfeita.`
-    );
-    
-    if (isConfirmed) {
-      onDeleteRow(rowId);
-    }
+    e.stopPropagation();
+    setPendingDeleteId(rowId);
+  };
+
+  const confirmDelete = () => {
+    if (pendingDeleteId) onDeleteRow(pendingDeleteId);
+    setPendingDeleteId(null);
   };
 
   const handleExportCSV = () => {
@@ -414,6 +416,17 @@ export function SpreadsheetTable({
             <Download className="w-3.5 h-3.5 text-indigo-600" />
             <span className="hidden sm:inline">Exportar</span>
           </button>
+
+          <select
+            value={itemsPerPage}
+            onChange={(e) => { setItemsPerPage(Number(e.target.value)); setCurrentPage(1); }}
+            className="hidden sm:block text-xs border border-slate-200 rounded-lg px-2 py-2 bg-white text-slate-600 focus:outline-none focus:ring-1 focus:ring-indigo-500 shrink-0"
+            title="Registros por página"
+          >
+            {[10, 25, 50, 100].map(n => (
+              <option key={n} value={n}>{n}/pág</option>
+            ))}
+          </select>
         </div>
       </div>
 
@@ -705,31 +718,43 @@ export function SpreadsheetTable({
       </div>
 
       {/* Pagination Controls */}
-      {headers.length > 0 && totalPages > 1 && (
+      {headers.length > 0 && (
         <div className="p-2.5 border-t border-slate-200 flex items-center justify-between shrink-0 bg-slate-50/30 text-xs text-slate-500">
           <div className="select-none">
-            Mostrando <span className="font-semibold text-slate-700">{(currentPage - 1) * itemsPerPage + 1}</span> a{' '}
-            <span className="font-semibold text-slate-700">
-              {Math.min(currentPage * itemsPerPage, sortedRows.length)}
-            </span>{' '}
-            de <span className="font-semibold text-slate-700">{sortedRows.length}</span> registros.
+            {sortedRows.length > 0 ? (
+              <>
+                Mostrando{' '}
+                <span className="font-semibold text-slate-700">{(currentPage - 1) * itemsPerPage + 1}</span> a{' '}
+                <span className="font-semibold text-slate-700">
+                  {Math.min(currentPage * itemsPerPage, sortedRows.length)}
+                </span>{' '}
+                de <span className="font-semibold text-slate-700">{sortedRows.length}</span> registros
+                {rows.length !== sortedRows.length && (
+                  <span className="text-slate-400"> (filtrado de {rows.length})</span>
+                )}
+              </>
+            ) : (
+              <span>Nenhum registro encontrado</span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5">
             <button
               onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-              disabled={currentPage === 1}
+              disabled={currentPage === 1 || totalPages <= 1}
               className="p-1 border border-slate-200 bg-white rounded-md disabled:opacity-40 hover:bg-slate-50 transition"
               id="btn-pagination-prev"
             >
               <ChevronLeft className="w-4 h-4 text-slate-600" />
             </button>
-            
-            <span className="px-2 font-medium">Pág {currentPage} de {totalPages}</span>
+
+            <span className="px-2 font-medium">
+              {totalPages > 1 ? `Pág ${currentPage} de ${totalPages}` : `${sortedRows.length} reg.`}
+            </span>
 
             <button
               onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-              disabled={currentPage === totalPages}
+              disabled={currentPage === totalPages || totalPages <= 1}
               className="p-1 border border-slate-200 bg-white rounded-md disabled:opacity-40 hover:bg-slate-50 transition"
               id="btn-pagination-next"
             >
@@ -738,6 +763,17 @@ export function SpreadsheetTable({
           </div>
         </div>
       )}
+
+      <ConfirmModal
+        open={pendingDeleteId !== null}
+        title="Apagar registro?"
+        message="Esta ação é permanente e não pode ser desfeita. O registro será removido do Banco de Dados imediatamente."
+        confirmLabel="Apagar"
+        cancelLabel="Cancelar"
+        variant="danger"
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   );
 }

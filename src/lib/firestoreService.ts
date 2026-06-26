@@ -1,15 +1,16 @@
-import { 
-  collection, 
-  doc, 
-  getDocs, 
-  getDoc, 
-  setDoc, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  query, 
+import {
+  collection,
+  doc,
+  getDocs,
+  getDoc,
+  setDoc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  query,
   orderBy,
-  serverTimestamp
+  serverTimestamp,
+  writeBatch
 } from 'firebase/firestore';
 import { db, auth } from './firebase';
 import { logger } from './logger';
@@ -161,16 +162,18 @@ export async function updateTableColumns(
  */
 export async function deleteTable(tenantId: string, tableId: string): Promise<void> {
   try {
-    // 1. Delete all rows
     const rowsRef = collection(db, `tenants/${tenantId}/tables/${tableId}/rows`);
     const rowsSnapshot = await getDocs(rowsRef);
-    
-    // In a real app with many rows, batching is required (max 500 per batch)
-    // For MVP, we iterate and delete.
-    const deletePromises = rowsSnapshot.docs.map(rowDoc => deleteDoc(rowDoc.ref));
-    await Promise.all(deletePromises);
 
-    // 2. Delete the table document
+    // Firestore writeBatch supports up to 500 operations per commit
+    const BATCH_SIZE = 490;
+    const docs = rowsSnapshot.docs;
+    for (let i = 0; i < docs.length; i += BATCH_SIZE) {
+      const batch = writeBatch(db);
+      docs.slice(i, i + BATCH_SIZE).forEach(d => batch.delete(d.ref));
+      await batch.commit();
+    }
+
     const tableRef = doc(db, `tenants/${tenantId}/tables/${tableId}`);
     await deleteDoc(tableRef);
   } catch (error) {
